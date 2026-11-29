@@ -103,17 +103,50 @@ export type FlexibleTimeUnit = ToFlexibleUnit<TimeUnit>;
  * This class uses Rata Die to convert between the Hebrew and Gregorian calendars.
  *
  * To calculate times of day, use `Zmanim` class from `@hebcal/core`
+ *
+ * **`HDate` is immutable.** No method changes the date an instance
+ * represents: {@link HDate.add}, {@link HDate.subtract}, {@link HDate.next},
+ * {@link HDate.prev}, {@link HDate.onOrBefore} and the rest all return a new
+ * `HDate`. Treat the `yy`, `mm`, `dd` and `rd` fields as read-only; they are
+ * public for speed and serialization, not for assignment. Libraries rely on
+ * this to share one instance among many objects: `@hebcal/core` caches
+ * holiday events per Hebrew year and hands the same events, and their
+ * `HDate`s, to every caller, and `calendar()` reuses a holiday's `HDate` for
+ * other events on the same day. Assigning to a field would silently change
+ * the date of every event sharing that instance. To get a different date,
+ * construct a new `HDate` or use one of the methods above.
+ * (The only internal write after construction is {@link HDate.abs} lazily
+ * caching `rd`, which never changes the date.)
  * @see {@link https://en.wikipedia.org/wiki/Rata_Die | Rata Die}
  * @see {@link https://hebcal.github.io/api/core/classes/Zmanim.html | Zmanim}
  */
 export class HDate {
-  /** Hebrew year, 1-9999 */
+  /**
+   * Hebrew year, 1-9999.
+   * Read-only: never assign (`HDate` instances are shared); use
+   * {@link HDate.getFullYear} or construct a new `HDate`.
+   * @readonly
+   */
   yy: number;
-  /** Hebrew month of year (1=NISAN, 7=TISHREI) */
+  /**
+   * Hebrew month of year (1=NISAN, 7=TISHREI).
+   * Read-only: never assign (`HDate` instances are shared); use
+   * {@link HDate.getMonth} or construct a new `HDate`.
+   * @readonly
+   */
   mm: number;
-  /** Hebrew day within the month (1-30) */
+  /**
+   * Hebrew day within the month (1-30).
+   * Read-only: never assign (`HDate` instances are shared); use
+   * {@link HDate.getDate} or construct a new `HDate`.
+   * @readonly
+   */
   dd: number;
-  /** absolute Rata Die (R.D.) days */
+  /**
+   * Absolute Rata Die (R.D.) days, cached lazily by {@link HDate.abs}.
+   * Read-only: never assign; call {@link HDate.abs} instead.
+   * @readonly
+   */
   rd?: number;
 
   /**
