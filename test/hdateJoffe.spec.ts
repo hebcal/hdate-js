@@ -1,22 +1,59 @@
 import {expect, test} from 'vitest';
-import {abs2hebrew, daysInYear, hebrew2abs} from '../src/hdateBase';
+import {
+  abs2hebrew,
+  daysInMonth,
+  daysInYear,
+  hebrew2abs,
+  monthsInYear,
+} from '../src/hdateBase';
 import {hebrewYearLength} from '../src/hdateJoffe';
 import {legacyAbs2hebrew, legacyHebrew2abs} from './legacyHebrew';
 
 const MAX_RD = 2146110218;
 
-test('abs2hebrew/hebrew2abs match the legacy algorithm day by day', () => {
-  // Every day from 1 Tishrei 1 through the end of year 9999
+test('abs2hebrew/hebrew2abs match a day-by-day calendar walk', () => {
+  // Every day from 1 Tishrei 1 through the end of year 9999. The expected
+  // date is advanced one day at a time with daysInMonth (cached and O(1)),
+  // because calling the legacy abs2hebrew for each of the ~3.65M days is
+  // too slow for CI.
   const start = legacyHebrew2abs(1, 7, 1);
   const end = legacyHebrew2abs(10000, 7, 1);
+  let yy = 1;
+  let mm = 7;
+  let dd = 1;
   let mismatches = 0;
   for (let rd = start; rd < end; rd++) {
-    const a = legacyAbs2hebrew(rd);
     const b = abs2hebrew(rd);
-    if (a.yy !== b.yy || a.mm !== b.mm || a.dd !== b.dd) mismatches++;
-    if (hebrew2abs(a.yy, a.mm, a.dd) !== rd) mismatches++;
+    if (b.yy !== yy || b.mm !== mm || b.dd !== dd) mismatches++;
+    if (hebrew2abs(yy, mm, dd) !== rd) mismatches++;
+    // advance the expected date by one day
+    if (++dd > daysInMonth(mm, yy)) {
+      dd = 1;
+      if (mm === 6) {
+        mm = 7; // Elul -> Tishrei of the next year
+        yy++;
+      } else if (mm === monthsInYear(yy)) {
+        mm = 1; // Adar / Adar II -> Nisan
+      } else {
+        mm++;
+      }
+    }
   }
   expect(mismatches).toBe(0);
+  expect({yy, mm, dd}).toEqual({yy: 10000, mm: 7, dd: 1});
+});
+
+test('abs2hebrew/hebrew2abs match the legacy algorithm on samples', () => {
+  // Every 997th day of years 1-9999 against the original implementation
+  const start = legacyHebrew2abs(1, 7, 1);
+  const end = legacyHebrew2abs(10000, 7, 1);
+  for (let rd = start; rd < end; rd += 997) {
+    const a = legacyAbs2hebrew(rd);
+    expect(abs2hebrew(rd)).toEqual(a);
+    expect(hebrew2abs(a.yy, a.mm, a.dd)).toBe(
+      legacyHebrew2abs(a.yy, a.mm, a.dd)
+    );
+  }
 });
 
 test('hebrewYearLength matches cached daysInYear', () => {
