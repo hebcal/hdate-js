@@ -1,6 +1,7 @@
 # @hebcal/hdate
 
 Converts between Hebrew and Gregorian dates using the Rata Die (R.D.) algorithm by Dershowitz and Reingold.
+Hebrew date ↔ R.D. conversion uses [Ben Joffe's fast Hebrew date algorithm](https://www.benjoffe.com/fast-hebrew-date).
 
 [![Build Status](https://github.com/hebcal/hdate-js/actions/workflows/node.js.yml/badge.svg)](https://github.com/hebcal/hdate-js/actions/workflows/node.js.yml)
 

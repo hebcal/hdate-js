@@ -1,5 +1,6 @@
 /*
- * Experimental port of Ben Joffe's fast Hebrew date algorithm.
+ * Hebrew <-> R.D. conversion using Ben Joffe's fast Hebrew date algorithm.
+ * Used by `abs2hebrew` and `hebrew2abs` in hdateBase.ts.
  *
  * Original C++:
  *   https://github.com/benjoffe/fast-world-calendars/blob/main/hebrew/algorithms/benjoffe.hpp
@@ -129,16 +130,25 @@ function yearToRd(year: number): number {
 }
 
 /**
- * Number of days in Hebrew year (353-355, 383-385)
+ * Number of days in Hebrew year (353-355, 383-385), uncached.
+ * hdateBase's `daysInYear` uses the cached `elapsedDays` instead,
+ * which is faster for modern years.
  */
-export function daysInYearJ(year: number): number {
+export function hebrewYearLength(year: number): number {
   return (yearToRd(year + 1) - yearToRd(year)) | 0;
 }
 
+// Last R.D. for which the 32-bit arithmetic is exact: the last day of
+// Hebrew year MAX_YEAR (29 Elul 5879541). The C++ is valid a little
+// further, into the middle of the following year.
+export const MAX_YEAR = 5879541;
+export const MAX_RD = 2146110218;
+
 /**
  * Converts R.D. to Hebrew date (Joffe's `from_rd`).
+ * Valid for EPOCH < rd <= MAX_RD; `rd` must be an integer.
  */
-export function abs2hebrewJ(rd: number): SimpleHebrewDate {
+export function rdToHebrew(rd: number): SimpleHebrewDate {
   const estYear = Math.floor((rd + EST_SHIFT) * YEARS_PER_DAY);
   const base = rd - EPOCH;
   const y0 = yearToRd(estYear);
@@ -168,8 +178,14 @@ export function abs2hebrewJ(rd: number): SimpleHebrewDate {
 /**
  * Converts Hebrew date to R.D. (Joffe's `to_rd`).
  * `month` uses hdate numbering (NISAN=1, TISHREI=7).
+ * Valid for 1 <= year <= MAX_YEAR.
+ *
+ * Out-of-range months extrapolate linearly from the year's month
+ * sequence: month 13 of a common year (and 14 of a leap year) is the
+ * Nisan that follows, month 0 is the Adar that precedes Nisan. Day
+ * overflow is likewise linear (day 31 is the day after day 30).
  */
-export function hebrew2absJ(year: number, month: number, day: number): number {
+export function hebrewToRd(year: number, month: number, day: number): number {
   const y = yearToRd(year);
   const len = yearToRd(year + 1) - y;
   const leap = (355 - len) >>> 31;

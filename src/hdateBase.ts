@@ -2,6 +2,7 @@
  * More minimal HDate
  */
 import {hebrewStripNikkud} from './hebrewStripNikkud.js';
+import {MAX_RD, MAX_YEAR, hebrewToRd, rdToHebrew} from './hdateJoffe.js';
 
 const NISAN = 1;
 const IYYAR = 2;
@@ -127,8 +128,6 @@ const ED_CACHE_MAX = 6999;
 const edCache = new Int32Array(ED_CACHE_MAX - ED_CACHE_MIN + 1);
 
 const EPOCH = -1373428;
-// Avg year length in the cycle (19 solar years with 235 lunar months)
-const AVG_HEBYEAR_DAYS = 365.24682220597794;
 
 /**
  * @private
@@ -152,7 +151,7 @@ function assertNumber(n: unknown, name: string): asserts n is number {
  * @param day Hebrew date (1-30)
  * @returns R.D. number of days
  * @throws {TypeError} if any argument is not a number
- * @throws {RangeError} if `year` is less than 1
+ * @throws {RangeError} if `year` is less than 1 or greater than 5879541
  * @see {@link abs2hebrew}
  * @example
  * import {hebrew2abs, months} from '@hebcal/hdate';
@@ -163,27 +162,11 @@ export function hebrew2abs(year: number, month: number, day: number): number {
   assertNumber(month, 'month');
   assertNumber(day, 'day');
 
-  if (year < 1) {
+  if (year < 1 || year > MAX_YEAR) {
     throw new RangeError(`hebrew2abs: invalid year ${year}`);
   }
 
-  let tempabs = day;
-
-  if (month < TISHREI) {
-    const endMonth = monthsInYear(year);
-    for (let m = TISHREI; m <= endMonth; m++) {
-      tempabs += daysInMonth(m, year);
-    }
-    for (let m = NISAN; m < month; m++) {
-      tempabs += daysInMonth(m, year);
-    }
-  } else {
-    for (let m = TISHREI; m < month; m++) {
-      tempabs += daysInMonth(m, year);
-    }
-  }
-
-  return EPOCH + elapsedDays(year) + tempabs - 1;
+  return hebrewToRd(year, month, day);
 }
 
 /**
@@ -199,13 +182,6 @@ export function hebrew2abs(year: number, month: number, day: number): number {
  */
 export function hd2abs(hdate: SimpleHebrewDate): number {
   return hebrew2abs(hdate.yy, hdate.mm, hdate.dd);
-}
-
-/**
- * @private
- */
-function newYear(year: number): number {
-  return EPOCH + elapsedDays(year);
 }
 
 /**
@@ -241,7 +217,8 @@ export type SimpleHebrewDate = {
  * @param abs absolute R.D. days
  * @returns the Hebrew date as a plain `{yy, mm, dd}` object
  * @throws {TypeError} if `abs` is not a number
- * @throws {RangeError} if `abs` precedes the Hebrew epoch
+ * @throws {RangeError} if `abs` precedes the Hebrew epoch or is after
+ *   29 Elul 5879541 (R.D. 2146110218)
  * @see {@link hebrew2abs}
  * @example
  * abs2hebrew(733359); // {yy: 5769, mm: 8, dd: 15} (15 Cheshvan 5769)
@@ -252,20 +229,10 @@ export function abs2hebrew(abs: number): SimpleHebrewDate {
   if (abs <= EPOCH) {
     throw new RangeError(`abs2hebrew: ${abs} is before epoch`);
   }
-  // first, quickly approximate year
-  let year = Math.floor((abs - EPOCH) / AVG_HEBYEAR_DAYS);
-  while (newYear(year) <= abs) {
-    ++year;
+  if (abs > MAX_RD) {
+    throw new RangeError(`abs2hebrew: ${abs} is out of range`);
   }
-  --year;
-
-  let month = abs < hebrew2abs(year, 1, 1) ? 7 : 1;
-  while (abs > hebrew2abs(year, month, daysInMonth(month, year))) {
-    ++month;
-  }
-
-  const day = 1 + abs - hebrew2abs(year, month, 1);
-  return {yy: year, mm: month, dd: day};
+  return rdToHebrew(abs);
 }
 
 /**

@@ -1,10 +1,46 @@
-// Compares the current hdateBase conversions against the experimental port
-// of Ben Joffe's fast Hebrew date algorithm (src/hdateJoffe.ts).
+// Compares hdateBase's conversions (Ben Joffe's algorithm, src/hdateJoffe.ts)
+// against the legacy loop-based implementation they replaced. The
+// daysInYear row compares the cached daysInYear (still used) against
+// the uncached hebrewYearLength.
 //
 // Run with: npm run build && node bench/joffe.bench.mjs
 
-import {abs2hebrew, hebrew2abs, daysInYear} from '../dist/esm/hdateBase.js';
-import {abs2hebrewJ, hebrew2absJ, daysInYearJ} from '../dist/esm/hdateJoffe.js';
+import {
+  abs2hebrew,
+  hebrew2abs,
+  daysInYear,
+  daysInMonth,
+  elapsedDays,
+  monthsInYear,
+} from '../dist/esm/hdateBase.js';
+import {hebrewYearLength} from '../dist/esm/hdateJoffe.js';
+
+// The pre-Joffe implementation (also in test/legacyHebrew.ts), built on
+// the same exported helpers it used to use.
+const EPOCH = -1373428;
+const AVG_HEBYEAR_DAYS = 365.24682220597794;
+function legacyHebrew2abs(year, month, day) {
+  let tempabs = day;
+  if (month < 7) {
+    const endMonth = monthsInYear(year);
+    for (let m = 7; m <= endMonth; m++) tempabs += daysInMonth(m, year);
+    for (let m = 1; m < month; m++) tempabs += daysInMonth(m, year);
+  } else {
+    for (let m = 7; m < month; m++) tempabs += daysInMonth(m, year);
+  }
+  return EPOCH + elapsedDays(year) + tempabs - 1;
+}
+function legacyAbs2hebrew(abs) {
+  let year = Math.floor((abs - EPOCH) / AVG_HEBYEAR_DAYS);
+  while (EPOCH + elapsedDays(year) <= abs) ++year;
+  --year;
+  let month = abs < legacyHebrew2abs(year, 1, 1) ? 7 : 1;
+  while (abs > legacyHebrew2abs(year, month, daysInMonth(month, year))) {
+    ++month;
+  }
+  const day = 1 + abs - legacyHebrew2abs(year, month, 1);
+  return {yy: year, mm: month, dd: day};
+}
 
 const N = 1 << 20;
 
@@ -16,8 +52,8 @@ function rand() {
 }
 
 function rdInputs(fromYear, toYear) {
-  const lo = hebrew2abs(fromYear, 7, 1);
-  const hi = hebrew2abs(toYear, 7, 1);
+  const lo = legacyHebrew2abs(fromYear, 7, 1);
+  const hi = legacyHebrew2abs(toYear, 7, 1);
   const a = new Int32Array(N);
   for (let i = 0; i < N; i++) a[i] = lo + Math.floor(rand() * (hi - lo));
   return a;
@@ -28,7 +64,7 @@ function hdInputs(rds) {
   const mm = new Int32Array(N);
   const dd = new Int32Array(N);
   for (let i = 0; i < N; i++) {
-    const h = abs2hebrew(rds[i]);
+    const h = legacyAbs2hebrew(rds[i]);
     yy[i] = h.yy;
     mm[i] = h.mm;
     dd[i] = h.dd;
@@ -56,22 +92,22 @@ function bench(name, fn, a, b, c) {
 // it is monomorphic and V8 can inline the function under test.
 function abs2hebrewCur(rds) {
   let acc = 0;
-  for (let i = 0; i < N; i++) acc += abs2hebrew(rds[i]).dd;
+  for (let i = 0; i < N; i++) acc += legacyAbs2hebrew(rds[i]).dd;
   return acc;
 }
 function abs2hebrewFast(rds) {
   let acc = 0;
-  for (let i = 0; i < N; i++) acc += abs2hebrewJ(rds[i]).dd;
+  for (let i = 0; i < N; i++) acc += abs2hebrew(rds[i]).dd;
   return acc;
 }
 function hebrew2absCur(yy, mm, dd) {
   let acc = 0;
-  for (let i = 0; i < N; i++) acc += hebrew2abs(yy[i], mm[i], dd[i]);
+  for (let i = 0; i < N; i++) acc += legacyHebrew2abs(yy[i], mm[i], dd[i]);
   return acc;
 }
 function hebrew2absFast(yy, mm, dd) {
   let acc = 0;
-  for (let i = 0; i < N; i++) acc += hebrew2absJ(yy[i], mm[i], dd[i]);
+  for (let i = 0; i < N; i++) acc += hebrew2abs(yy[i], mm[i], dd[i]);
   return acc;
 }
 function daysInYearCur(years) {
@@ -81,7 +117,7 @@ function daysInYearCur(years) {
 }
 function daysInYearFast(years) {
   let acc = 0;
-  for (let i = 0; i < N; i++) acc += daysInYearJ(years[i]);
+  for (let i = 0; i < N; i++) acc += hebrewYearLength(years[i]);
   return acc;
 }
 
@@ -102,11 +138,16 @@ for (const [label, fromY, toY] of workloads) {
   const rows = [
     ['abs2hebrew', abs2hebrewCur, abs2hebrewFast, [rds]],
     ['hebrew2abs', hebrew2absCur, hebrew2absFast, [yy, mm, dd]],
-    ['daysInYear', daysInYearCur, daysInYearFast, [years]],
+    [
+      'daysInYear (cached) vs uncached joffe',
+      daysInYearCur,
+      daysInYearFast,
+      [years],
+    ],
   ];
   for (const [what, cur, fast, args] of rows) {
     if (process.env.ONLY && process.env.ONLY !== what) continue;
-    const a = bench(`${what} current`, cur, ...args);
+    const a = bench(`${what} legacy`, cur, ...args);
     const b = bench(`${what} joffe`, fast, ...args);
     console.log(`  => ${what}: ${(a / b).toFixed(1)}x\n`);
   }
