@@ -937,11 +937,16 @@ function fix(hd: SimpleHebrewDate): void {
 
 function fixDate(hd: SimpleHebrewDate): void {
   if (hd.dd < 1) {
+    // Back up to the previous month, then add the length of *that* month
     if (hd.mm === months.TISHREI) {
-      hd.yy -= 1;
+      hd.yy -= 1; // the year number changes at Tishrei, not Nisan
+      hd.mm = months.ELUL;
+    } else if (hd.mm === months.NISAN) {
+      hd.mm = monthsInYear(hd.yy); // Adar or Adar II of the same year
+    } else {
+      hd.mm -= 1;
     }
     hd.dd += daysInMonth(hd.mm, hd.yy);
-    hd.mm -= 1;
     fix(hd);
   }
   if (hd.dd > daysInMonth(hd.mm, hd.yy)) {

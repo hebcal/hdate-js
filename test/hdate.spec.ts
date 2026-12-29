@@ -372,7 +372,7 @@ test('month-rollunder', () => {
 
 test('day-rollover-rollunder', () => {
   expect(new HDate(33, ELUL, 5779).toString()).toBe('4 Tishrei 5780');
-  expect(new HDate(-3, TISHREI, 5779).toString()).toBe('27 Elul 5778');
+  expect(new HDate(-3, TISHREI, 5779).toString()).toBe('26 Elul 5778');
 });
 
 test('adar2-nonleap', () => {
@@ -719,4 +719,25 @@ test('constructor does not modify or freeze its argument', () => {
 test('constructor throws for dates outside the supported range', () => {
   expect(() => new HDate(1, TISHREI, 0)).toThrow(RangeError);
   expect(() => new HDate({yy: 0, mm: TISHREI, dd: 1})).toThrow(RangeError);
+});
+
+test('days outside the month roll over by the exact number of days', () => {
+  expect(new HDate(0, TISHREI, 5784).toString()).toBe('29 Elul 5783');
+  expect(new HDate(0, IYYAR, 5784).toString()).toBe('30 Nisan 5784');
+  expect(new HDate(0, NISAN, 5784).toString()).toBe('29 Adar II 5784');
+  expect(new HDate(0, NISAN, 5783).toString()).toBe('29 Adar 5783');
+  let mismatches = 0;
+  for (let year = 5780; year <= 5799; year++) {
+    for (let month = 1; month <= HDate.monthsInYear(year); month++) {
+      const first = new HDate(1, month, year).abs();
+      for (let day = -400; day <= 400; day++) {
+        const hd = new HDate(day, month, year);
+        const expected = new HDate(first + day - 1);
+        if (!hd.isSameDate(expected) || hd.abs() !== expected.abs()) {
+          mismatches++;
+        }
+      }
+    }
+  }
+  expect(mismatches).toBe(0);
 });
