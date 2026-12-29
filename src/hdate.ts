@@ -107,47 +107,43 @@ export type FlexibleTimeUnit = ToFlexibleUnit<TimeUnit>;
  * **`HDate` is immutable.** No method changes the date an instance
  * represents: {@link HDate.add}, {@link HDate.subtract}, {@link HDate.next},
  * {@link HDate.prev}, {@link HDate.onOrBefore} and the rest all return a new
- * `HDate`. Treat the `yy`, `mm`, `dd` and `rd` fields as read-only; they are
- * public for speed and serialization, not for assignment. Libraries rely on
- * this to share one instance among many objects: `@hebcal/core` caches
- * holiday events per Hebrew year and hands the same events, and their
- * `HDate`s, to every caller, and `calendar()` reuses a holiday's `HDate` for
- * other events on the same day. Assigning to a field would silently change
- * the date of every event sharing that instance. To get a different date,
- * construct a new `HDate` or use one of the methods above.
- * (The only internal write after construction is {@link HDate.abs} lazily
- * caching `rd`, which never changes the date.)
+ * `HDate`. The `yy`, `mm`, `dd` and `rd` fields are `readonly`, all four are
+ * computed by the constructor, and every instance is frozen with
+ * `Object.freeze()`. Assigning to a field is a compile-time error in
+ * TypeScript and throws a `TypeError` at runtime in strict mode (which
+ * includes all ES modules); in sloppy-mode code the assignment is ignored.
+ * To get a different date, construct a new `HDate` or use one of the methods
+ * above.
+ *
+ * This makes it safe to share one instance among many objects:
+ * `@hebcal/core` caches holiday events per Hebrew year and hands the same
+ * events, and their `HDate`s, to every caller. It also means that extra
+ * properties cannot be attached to an `HDate`, including by the constructor
+ * of a subclass; keep such data in a separate object or a `WeakMap`.
  * @see {@link https://en.wikipedia.org/wiki/Rata_Die | Rata Die}
  * @see {@link https://hebcal.github.io/api/core/classes/Zmanim.html | Zmanim}
  */
 export class HDate {
   /**
    * Hebrew year, 1-9999.
-   * Read-only: never assign (`HDate` instances are shared); use
-   * {@link HDate.getFullYear} or construct a new `HDate`.
-   * @readonly
+   * Same value as {@link HDate.getFullYear}.
    */
-  yy: number;
+  readonly yy: number;
   /**
    * Hebrew month of year (1=NISAN, 7=TISHREI).
-   * Read-only: never assign (`HDate` instances are shared); use
-   * {@link HDate.getMonth} or construct a new `HDate`.
-   * @readonly
+   * Same value as {@link HDate.getMonth}.
    */
-  mm: number;
+  readonly mm: number;
   /**
    * Hebrew day within the month (1-30).
-   * Read-only: never assign (`HDate` instances are shared); use
-   * {@link HDate.getDate} or construct a new `HDate`.
-   * @readonly
+   * Same value as {@link HDate.getDate}.
    */
-  dd: number;
+  readonly dd: number;
   /**
-   * Absolute Rata Die (R.D.) days, cached lazily by {@link HDate.abs}.
-   * Read-only: never assign; call {@link HDate.abs} instead.
-   * @readonly
+   * Absolute Rata Die (R.D.) days, computed by the constructor.
+   * Same value as {@link HDate.abs}.
    */
-  rd?: number;
+  readonly rd: number;
 
   /**
    * Create a Hebrew date. There are 3 basic forms for the `HDate()` constructor.
@@ -162,6 +158,8 @@ export class HDate {
    * 3. Three parameters: Hebrew day, Hebrew month, Hebrew year. Hebrew day should
    *    be a number between 1-30, Hebrew month can be a number or string, and
    *    Hebrew year is always a number.
+   *
+   * The new instance is frozen; see the note on immutability above.
    * @example
    * import {HDate, months} from '@hebcal/hdate';
    *
@@ -178,6 +176,11 @@ export class HDate {
    *   If an `HDate` is specified, clones a copy of the given Hebrew date.
    * @param [month] - Hebrew month of year (1=NISAN, 7=TISHREI)
    * @param [year] - Hebrew year
+   * @throws {TypeError} if called with 2 or more than 3 arguments, or if an
+   *   argument cannot be interpreted as a date, day, month or year
+   * @throws {RangeError} if the date is outside the range supported by
+   *   {@link hebrew2abs} and {@link abs2hebrew} (for example, a Hebrew year
+   *   less than 1)
    */
   constructor(
     day?: number | Date | HDate | SimpleHebrewDate | undefined,
@@ -189,20 +192,29 @@ export class HDate {
     }
     if (arguments.length === 3) {
       // Hebrew day, Hebrew month, Hebrew year
-      this.dd = this.mm = 1;
       const yy: number =
         typeof year === 'string' ? parseInt(year, 10) : (year as number);
       if (isNaN(yy)) {
         throw new TypeError(`HDate called with bad year: ${year}`);
       }
-      this.yy = yy;
-      setMonth(this, month as string | number); // will throw if we can't parse
+      // Normalize the month before looking at the day
+      const hd: SimpleHebrewDate = {
+        yy,
+        mm: HDate.monthNum(month as string | number), // will throw if we can't parse
+        dd: 1,
+      };
+      fix(hd);
       const dd: number =
         typeof day === 'string' ? parseInt(day, 10) : (day as number);
       if (isNaN(dd)) {
         throw new TypeError(`HDate called with bad day: ${day}`);
       }
-      setDate(this, dd);
+      hd.dd = dd;
+      fix(hd);
+      this.yy = hd.yy;
+      this.mm = hd.mm;
+      this.dd = hd.dd;
+      this.rd = hebrew2abs(hd.yy, hd.mm, hd.dd);
     } else {
       // 0 arguments
       if (day === undefined || day === null) {
@@ -225,10 +237,13 @@ export class HDate {
       this.yy = d.yy;
       this.mm = d.mm;
       this.dd = d.dd;
-      if (isNumber) {
-        this.rd = abs0;
-      }
+      this.rd = isNumber
+        ? abs0
+        : d instanceof HDate
+          ? d.rd
+          : hebrew2abs(d.yy, d.mm, d.dd);
     }
+    Object.freeze(this);
   }
 
   /**
@@ -342,9 +357,6 @@ export class HDate {
    * hd.abs(); // 733359
    */
   abs(): number {
-    if (typeof this.rd !== 'number') {
-      this.rd = hebrew2abs(this.yy, this.mm, this.dd);
-    }
     return this.rd;
   }
 
@@ -914,28 +926,16 @@ function getDayOfTranslation(locale: string): string {
 }
 
 /**
- * Sets the day of the month of the date. Returns the object it was called upon
+ * Normalizes an out-of-range day or month in place. Operates on the plain
+ * working object used by the constructor, never on an `HDate`.
  * @private
- * @param month A number, or Hebrew month name string
  */
-function setMonth(hd: HDate, month: number | string): HDate {
-  hd.mm = HDate.monthNum(month);
-  fix(hd);
-  return hd;
-}
-
-function setDate(hd: HDate, date: number): HDate {
-  hd.dd = date;
-  fix(hd);
-  return hd;
-}
-
-function fix(hd: HDate): void {
+function fix(hd: SimpleHebrewDate): void {
   fixMonth(hd);
   fixDate(hd);
 }
 
-function fixDate(hd: HDate): void {
+function fixDate(hd: SimpleHebrewDate): void {
   if (hd.dd < 1) {
     if (hd.mm === months.TISHREI) {
       hd.yy -= 1;
@@ -959,8 +959,8 @@ function fixDate(hd: HDate): void {
   fixMonth(hd);
 }
 
-function fixMonth(hd: HDate): void {
-  if (hd.mm === months.ADAR_II && !hd.isLeapYear()) {
+function fixMonth(hd: SimpleHebrewDate): void {
+  if (hd.mm === months.ADAR_II && !isLeapYear(hd.yy)) {
     hd.mm -= 1; // to Adar I
     fix(hd);
   } else if (hd.mm < 1) {
@@ -972,7 +972,6 @@ function fixMonth(hd: HDate): void {
     hd.yy += 1;
     fix(hd);
   }
-  delete hd.rd;
 }
 
 function onOrBefore(day: number, t: HDate, offset: number): HDate {
