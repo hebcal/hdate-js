@@ -57,6 +57,20 @@ hd.onOrBefore(6).greg(); // the Shabbat on or before, Sat Nov 08 2008
 hd.deltaDays(new HDate(new Date())); // difference in days
 ```
 
+`HDate` objects are immutable. Methods such as `add()`, `next()` and
+`onOrBefore()` return a new `HDate`, the fields are `readonly`, and each instance
+is frozen, so it is safe to share or cache one:
+
+```javascript
+import {HDate, months} from '@hebcal/hdate';
+
+const hd = new HDate(15, months.CHESHVAN, 5769);
+const later = hd.add(1, 'month');
+later.toString(); // '15 Kislev 5769'
+hd.toString(); // '15 Cheshvan 5769' — unchanged
+hd.dd = 16; // TypeError: Cannot assign to read only property 'dd'
+```
+
 Underneath, everything is expressed in **Rata Die** (R.D.) day numbers — a plain
 count of days where R.D. 1 is Monday, 1 January 1. R.D. is the common currency
 between the two calendars, and the low-level functions are exported for code

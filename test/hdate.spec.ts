@@ -677,3 +677,46 @@ test('HDate-rollover-nonleap', () => {
   expect(hd3.getMonth()).toBe(NISAN);
   expect(hd3.getDate()).toBe(7);
 });
+
+test('HDate is frozen and rd is computed eagerly', () => {
+  const orig = new HDate(15, CHESHVAN, 5769);
+  const dates = [
+    orig,
+    new HDate(new Date(2008, 10, 13)),
+    new HDate(733359),
+    new HDate(orig),
+    new HDate({yy: 5769, mm: CHESHVAN, dd: 15}),
+    orig.add(0),
+    orig.next().prev(),
+  ];
+  for (const hd of dates) {
+    expect(Object.isFrozen(hd)).toBe(true);
+    expect({...hd}).toEqual({yy: 5769, mm: CHESHVAN, dd: 15, rd: 733359});
+    expect(hd.abs()).toBe(733359);
+  }
+  expect(Object.isFrozen(new HDate())).toBe(true);
+});
+
+test('HDate fields cannot be assigned or deleted', () => {
+  const hd = new HDate(15, CHESHVAN, 5769);
+  for (const field of ['yy', 'mm', 'dd', 'rd'] as const) {
+    expect(() => {
+      // @ts-expect-error fields are readonly
+      hd[field] = 1;
+    }).toThrow(TypeError);
+    expect(Reflect.deleteProperty(hd, field)).toBe(false);
+  }
+  expect({...hd}).toEqual({yy: 5769, mm: CHESHVAN, dd: 15, rd: 733359});
+});
+
+test('constructor does not modify or freeze its argument', () => {
+  const simple = {yy: 5769, mm: CHESHVAN, dd: 15};
+  new HDate(simple);
+  expect(Object.isFrozen(simple)).toBe(false);
+  expect(simple).toEqual({yy: 5769, mm: CHESHVAN, dd: 15});
+});
+
+test('constructor throws for dates outside the supported range', () => {
+  expect(() => new HDate(1, TISHREI, 0)).toThrow(RangeError);
+  expect(() => new HDate({yy: 0, mm: TISHREI, dd: 1})).toThrow(RangeError);
+});
